@@ -11,6 +11,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const style=document.createElement('link');style.rel='stylesheet';style.href='/css/embedded-editor.css';document.head.append(style);
         document.querySelector('.library-intro h1').textContent='Documentos';
     }
+    let reuseUI=null;
+    const clearReuse=()=>{reuseUI?.dispose();reuseUI=null;};
     const editor = () => window.HQSEditor;
     const formatDate = value => new Intl.DateTimeFormat('pt-BR', {dateStyle:'short', timeStyle:'short'}).format(new Date(value));
     const message = (text, error = false) => { $('library-message').textContent=text; $('library-message').className=error?'error-message':''; };
@@ -67,14 +69,14 @@ document.addEventListener('DOMContentLoaded', () => {
         busy=true;loading=true;
         try {
             const data=await request(`/api/documents?id=${encodeURIComponent(id)}${version?'&version='+version:''}`);
-            editor().restore(data.state);current={...data.document,openedVersion:data.version};dirty=false;
+            clearReuse();editor().restore(data.state);current={...data.document,openedVersion:data.version};dirty=false;
             $('save-state').textContent=data.version===data.document.revision?'Documento salvo':`Consultando versão ${data.version}; salvar criará uma nova versão`;
             title();setLocation(id);showEditor();if($('history-dialog').open)$('history-dialog').close();
         } catch(error){alert(error.message);} finally {loading=false;busy=false;}
     }
     function newDocument(type) {
         if(busy || !leaveAllowed())return;
-        loading=true;editor().reset(type);current=null;dirty=false;title();setLocation(null);showEditor();$('document-type-dialog').close();
+        clearReuse();loading=true;editor().reset(type);current=null;dirty=false;title();setLocation(null);showEditor();$('document-type-dialog').close();
         $('save-state').textContent='Ainda não salvo';loading=false;
     }
     if(embedded)$('new-document').textContent='+ Solicitar número e criar';
@@ -87,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('toggle-trash').onclick=()=>{if(busy)return;trashMode=!trashMode;refreshLibrary();};
     $('back-library').onclick=()=>{
         if(busy || !leaveAllowed())return;
-        dirty=false;document.body.classList.add('library-mode');setLocation(null);refreshLibrary();window.scrollTo(0,0);
+        clearReuse();dirty=false;document.body.classList.add('library-mode');setLocation(null);refreshLibrary();window.scrollTo(0,0);
     };
     $('save-document').onclick=()=>{
         if(busy)return;
@@ -100,13 +102,14 @@ document.addEventListener('DOMContentLoaded', () => {
         $('save-error').textContent='';
         try {
             if(trashEnabled&&!validName($('save-author').value))throw Error('Informe seu nome e sobrenome.');
+            const savedNote=reuseUI?reuseUI.note($('save-note').value):$('save-note').value;
             const savedState=editor().snapshot();
             const data=await request('/api/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-                id:current?.id,expectedRevision:current?.revision,state:savedState,meta:editor().meta(),author:$('save-author').value,note:$('save-note').value
+                id:current?.id,expectedRevision:current?.revision,state:savedState,meta:editor().meta(),author:$('save-author').value,note:savedNote
             })});
             current={id:data.id,revision:data.revision,openedVersion:data.revision};dirty=JSON.stringify(editor().snapshot())!==JSON.stringify(savedState);title();setLocation(data.id);
             $('save-state').textContent=dirty?'Versão salva; há alterações posteriores não salvas':`Salvo às ${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date())}`;
-            $('save-dialog').close();signalSaved();
+            $('save-dialog').close();clearReuse();signalSaved();
         } catch(error){$('save-error').textContent=error.message;}
         finally {busy=false;button.disabled=false;button.textContent='Salvar versão';}
     };
@@ -150,6 +153,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if(matches.length){await openDocument(matches[0].id);return;}
             newDocument(record.type);window.HQSRequestPrefill.apply(record);dirty=true;title();
             $('save-state').textContent='Dados da solicitação preenchidos. Confira e salve o documento.';
+            const {mountReuse}=await import('/js/document-reuse-ui.js');
+            reuseUI=mountReuse({record,documents:list.documents,request,editor,canApply:()=>!current&&!busy&&!document.body.classList.contains('library-mode'),onApply:state=>{loading=true;try{editor().restore(state);window.HQSRequestPrefill.apply(record);dirty=true;title();}finally{loading=false;}}});await reuseUI.fromIT();
         }catch(error){message(error.message,true);}finally{initializing=false;}})();
     }
 });

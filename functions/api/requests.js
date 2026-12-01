@@ -1,3 +1,4 @@
+import {changeDocumentWorkflow,linkedDocuments} from '../../public/solicitacoes/operation-workflow.js';
 import {create,required} from '../../public/solicitacoes/model.js';
 import {fullName,auditedEdit,auditedRevise,auditedDelete,restoreRecord} from '../../public/solicitacoes/audit.js';
 import {updateControl,registerParameterization} from '../../public/solicitacoes/control.js';
@@ -31,6 +32,7 @@ export function applyAction(body,record,at=new Date().toISOString()){
   return {...created,id:body.id,...(source?{sourceRequestId:source.id,sourceNumber:source.number,control:source.control||{}}:{})};
  }
  if(!record)throw Error('Registro não encontrado.');
+ if(['document-start','document-ready'].includes(action))return changeDocumentWorkflow(record,action,body.actor,at);
  if(action==='edit')return auditedEdit(record,values,body.actor,at);
  if(action==='control')return updateControl(record,values,body.actor,at);
  if(action==='parameterization')return registerParameterization(record,values.sentAt,body.actor,body.reason,at);
@@ -50,6 +52,7 @@ export async function onRequestPost({request,env}){try{
  if(body.action==='convert'){if(!UUID.test(body.sourceId))return json({error:'IT de origem inválida.'},400);const [row]=await api(`hqs_requests?select=data,version&id=eq.${body.sourceId}`);record=row?.data;if(!record)return json({error:'IT não encontrada.'},404);}
  else if(body.expected>0){const [row]=await api(`hqs_requests?select=data,version&id=eq.${body.id}`);if(!row)return json({error:'Registro não encontrado.'},404);if(row.version!==body.expected)return json({error:'O registro mudou. Atualize a página antes de continuar.'},409);record=row.data;}
  if((['create','convert'].includes(body.action))!==(body.expected===0))return json({error:'Ação e versão incompatíveis.'},400);
+ if(body.action==='document-ready'){const docs=await api('hqs_documents?select=id,str,document_type,deleted_at&deleted_at=is.null&document_type=eq.'+encodeURIComponent(record.type)+'&str=eq.'+encodeURIComponent(record.number)+'&limit=2');if(!record||linkedDocuments(record,docs).length!==1)return json({error:'Salve e confira um único documento vinculado antes de encaminhar.'},400);}
  let data;try{data=applyAction(body,record);}catch(error){return json({error:error.message},400);}
  const saved=await api('rpc/hqs_request_save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({p_id:body.id,p_expected:body.expected,p_data:data})});return json(saved);
  }catch(error){return json({error:error.message||'Não foi possível concluir a ação.'},error.status||503);}}
