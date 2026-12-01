@@ -1,3 +1,4 @@
+export const workflowStages=['Número solicitado','Documento em elaboração','Documento salvo','Aguardando parametrização','Em inspeção','Encerrado'];
 import {fullName} from './audit.js';
 export function linkedDocuments(record,documents=[]){return documents.filter(d=>!d.deleted_at&&d.document_type===record.type&&String(d.str).trim().toUpperCase()===String(record.number).trim().toUpperCase());}
 export function operationStatus(record,documents=[]){
